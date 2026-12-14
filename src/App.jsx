@@ -17,6 +17,7 @@ import {
   persistSavedCombos,
   comboSignature,
   deriveCombosFromEntries,
+  getEntryPrices,
   getTodayDate,
   formatShortCode,
 } from './utils/storage'
@@ -200,6 +201,48 @@ export default function App() {
       setEditingEntry(null)
       const shortCode = formatShortCode(updated)
       showToast('Updated entry!', shortCode, shortCode)
+      return
+    }
+
+    // Merge into existing record if same shop + product + variant + brand + package already exists
+    const targetSig = `${payload.shopId}||${comboSignature(payload)}`
+    const existingIndex = entries.findIndex(
+      (e) => `${e.shopId}||${comboSignature(e)}` === targetSig
+    )
+
+    if (existingIndex >= 0) {
+      const existing = entries[existingIndex]
+      const prevPrices = getEntryPrices(existing)
+      const nextPrices = getEntryPrices(payload)
+      const mergedRetail = nextPrices.retail > 0 ? nextPrices.retail : prevPrices.retail
+      const mergedWholesale =
+        nextPrices.wholesale > 0 ? nextPrices.wholesale : prevPrices.wholesale
+      const mergedWsNote = nextPrices.wholesaleNote || prevPrices.wholesaleNote || ''
+      const mergedType =
+        mergedRetail > 0 && mergedWholesale > 0
+          ? 'both'
+          : mergedWholesale > 0
+          ? 'wholesale'
+          : 'retail'
+
+      const merged = {
+        ...existing,
+        ...payload,
+        id: existing.id,
+        createdAt: existing.createdAt,
+        updatedAt: new Date().toISOString(),
+        retailPrice: mergedRetail,
+        wholesalePrice: mergedWholesale,
+        wholesaleNote: mergedWsNote,
+        priceType: mergedType,
+        price: mergedRetail > 0 ? mergedRetail : mergedWholesale,
+        notes: payload.notes || existing.notes || '',
+        hasPhoto: payload.hasPhoto || existing.hasPhoto || false,
+      }
+
+      setEntries((prev) => prev.map((e, i) => (i === existingIndex ? merged : e)))
+      const shortCode = formatShortCode(merged)
+      showToast('Updated existing product record!', shortCode, shortCode)
     } else {
       const created = {
         ...payload,
