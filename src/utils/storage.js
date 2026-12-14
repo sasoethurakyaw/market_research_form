@@ -112,8 +112,35 @@ export function formatMMK(value) {
   return num.toLocaleString('en-US')
 }
 
+export function getEntryPrices(entry) {
+  const retail =
+    Number(entry.retailPrice) ||
+    (entry.priceType !== 'wholesale' ? Number(entry.price) || 0 : 0)
+  const wholesale =
+    Number(entry.wholesalePrice) ||
+    (entry.priceType === 'wholesale' ? Number(entry.price) || 0 : 0)
+  const priceType =
+    retail > 0 && wholesale > 0
+      ? 'both'
+      : wholesale > 0
+      ? 'wholesale'
+      : 'retail'
+  const wholesaleNote = entry.wholesaleNote || ''
+  return { retail, wholesale, priceType, wholesaleNote }
+}
+
 export function formatShortCode(entry) {
-  const priceText = `${formatMMK(entry.price)} / ${entry.unit}${entry.packNote ? ` ${entry.packNote}` : ''}`
+  const { retail, wholesale, priceType, wholesaleNote } = getEntryPrices(entry)
+  const unitPart = `/ ${entry.unit}${entry.packNote ? ` ${entry.packNote}` : ''}`
+  const wsSuffix = wholesaleNote ? ` [${wholesaleNote}]` : ''
+  let priceText
+  if (priceType === 'both') {
+    priceText = `Retail ${formatMMK(retail)} · Wholesale ${formatMMK(wholesale)}${wsSuffix} ${unitPart}`
+  } else if (priceType === 'wholesale') {
+    priceText = `Wholesale ${formatMMK(wholesale)}${wsSuffix} ${unitPart}`
+  } else {
+    priceText = `Retail ${formatMMK(retail)} ${unitPart}`
+  }
   const velocityText = entry.velocity === 'Fast' ? 'Fast 🔥' : entry.velocity
   return [
     entry.shopName || '-',
@@ -142,7 +169,10 @@ export function entriesToCSV(entries) {
     'Item',
     'Variant / Size / Ply',
     'Brand',
-    'Price (MMK)',
+    'Price Type',
+    'Retail Price (MMK)',
+    'Wholesale Price (MMK)',
+    'Wholesale Condition',
     'Unit',
     'Pack Note',
     'Sales Velocity',
@@ -150,22 +180,28 @@ export function entriesToCSV(entries) {
     'Notes',
     'Short Code',
   ]
-  const rows = entries.map((e, idx) => [
-    idx + 1,
-    e.date || '',
-    e.area || '',
-    e.shopName || '',
-    e.itemShort || e.itemName || '',
-    e.variant || '',
-    e.brand || '',
-    e.price || 0,
-    e.unit || '',
-    e.packNote || '',
-    e.velocity || '',
-    e.hasPhoto ? 'Yes' : 'No',
-    e.notes || '',
-    formatShortCode(e),
-  ])
+  const rows = entries.map((e, idx) => {
+    const { retail, wholesale, priceType, wholesaleNote } = getEntryPrices(e)
+    return [
+      idx + 1,
+      e.date || '',
+      e.area || '',
+      e.shopName || '',
+      e.itemShort || e.itemName || '',
+      e.variant || '',
+      e.brand || '',
+      priceType,
+      retail || '',
+      wholesale || '',
+      wholesaleNote,
+      e.unit || '',
+      e.packNote || '',
+      e.velocity || '',
+      e.hasPhoto ? 'Yes' : 'No',
+      e.notes || '',
+      formatShortCode(e),
+    ]
+  })
   const lines = [headers, ...rows].map((row) => row.map(escapeCSV).join(','))
   // UTF-8 BOM so Excel renders Myanmar Unicode cleanly
   return '\uFEFF' + lines.join('\r\n')

@@ -145,6 +145,8 @@ export default function App() {
       brand: (comboInput.brand || '-').trim() || '-',
       unit: comboInput.unit || 'box',
       packNote: (comboInput.packNote || '').trim(),
+      priceType: comboInput.priceType || 'retail',
+      wholesaleNote: (comboInput.wholesaleNote || '').trim(),
       velocity: comboInput.velocity || 'Fast',
       lastPrice: comboInput.price || comboInput.lastPrice || 0,
     }
@@ -155,6 +157,8 @@ export default function App() {
         const existing = prev[idx]
         const updated = {
           ...existing,
+          priceType: clean.priceType,
+          wholesaleNote: clean.wholesaleNote || existing.wholesaleNote || '',
           velocity: clean.velocity,
           lastPrice: clean.lastPrice > 0 ? clean.lastPrice : existing.lastPrice,
           useCount: (existing.useCount || 1) + 1,
