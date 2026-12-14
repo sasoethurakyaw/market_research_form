@@ -86,6 +86,7 @@ export default function QuickEntryView({
 
   const [retailPriceInput, setRetailPriceInput] = useState('')
   const [wholesalePriceInput, setWholesalePriceInput] = useState('')
+  const [sameAsRetail, setSameAsRetail] = useState(false)
   const [activePriceField, setActivePriceField] = useState('retail')
   const [wholesaleNote, setWholesaleNote] = useState('')
   const [velocity, setVelocity] = useState('Fast')
@@ -169,6 +170,7 @@ export default function QuickEntryView({
       const { retail, wholesale, wholesaleNote: wsNote } = getEntryPrices(editingEntry)
       setRetailPriceInput(retail > 0 ? String(retail) : '')
       setWholesalePriceInput(wholesale > 0 ? String(wholesale) : '')
+      setSameAsRetail(retail > 0 && wholesale > 0 && retail === wholesale)
       setActivePriceField(wholesale > 0 && retail === 0 ? 'wholesale' : 'retail')
       setWholesaleNote(wsNote || '')
       setVelocity(editingEntry.velocity || 'Mod')
@@ -220,6 +222,7 @@ export default function QuickEntryView({
     }
     setRetailPriceInput('')
     setWholesalePriceInput('')
+    setSameAsRetail(false)
     setWholesaleNote('')
     setFormError('')
     setIsPickingProduct(false)
@@ -317,6 +320,7 @@ export default function QuickEntryView({
     setBrand('')
     setRetailPriceInput('')
     setWholesalePriceInput('')
+    setSameAsRetail(false)
     setWholesaleNote('')
     setFormError('')
   }
@@ -334,7 +338,9 @@ export default function QuickEntryView({
     }
 
     const finalRetail = parseInt(String(retailPriceInput).replace(/\D/g, ''), 10) || 0
-    const finalWholesale = parseInt(String(wholesalePriceInput).replace(/\D/g, ''), 10) || 0
+    const finalWholesale = sameAsRetail
+      ? finalRetail
+      : parseInt(String(wholesalePriceInput).replace(/\D/g, ''), 10) || 0
 
     if (finalRetail <= 0 && finalWholesale <= 0) {
       setFormError('လက်လီ သို့မဟုတ် လက်ကား ဈေးနှုန်း ထည့်ပေးပါ။')
@@ -377,6 +383,7 @@ export default function QuickEntryView({
     setFormError('')
     setRetailPriceInput('')
     setWholesalePriceInput('')
+    setSameAsRetail(false)
     setWholesaleNote('')
     setNotes('')
     setHasPhoto(false)
@@ -396,7 +403,9 @@ export default function QuickEntryView({
   }
 
   const parsedRetail = parseInt(String(retailPriceInput).replace(/\D/g, ''), 10) || 0
-  const parsedWholesale = parseInt(String(wholesalePriceInput).replace(/\D/g, ''), 10) || 0
+  const parsedWholesale = sameAsRetail
+    ? parsedRetail
+    : parseInt(String(wholesalePriceInput).replace(/\D/g, ''), 10) || 0
   const SelectedIcon = ICON_MAP[selectedItem.icon] || Package
 
   return (
@@ -931,52 +940,86 @@ export default function QuickEntryView({
                 {/* Wholesale Row */}
                 <div
                   className={`border-[1.5px] rounded-md p-2.5 space-y-1.5 transition-colors ${
-                    activePriceField === 'wholesale'
+                    sameAsRetail
+                      ? 'bg-[#E8F2EC] border-[#2E5A44]'
+                      : activePriceField === 'wholesale'
                       ? 'bg-[#FFF0EA]/70 border-[#F54E00]'
                       : 'bg-[#FFF0EA]/35 border-[#23251D]/50'
                   }`}
                 >
-                  <div className="flex items-center justify-between">
+                  <div className="flex items-center justify-between gap-2">
                     <span className="text-xs font-bold text-[#D94500]">
                       📦 လက်ကားဈေး (Wholesale)
                     </span>
-                    {parsedWholesale > 0 && (
-                      <span className="font-mono text-xs font-bold text-[#D94500]">
-                        {formatMMK(parsedWholesale)} MMK
-                      </span>
-                    )}
-                  </div>
-                  <div className="flex items-center gap-1.5">
-                    <input
-                      type="text"
-                      inputMode="numeric"
-                      pattern="[0-9]*"
-                      onFocus={() => setActivePriceField('wholesale')}
-                      value={wholesalePriceInput}
-                      onChange={(e) => setWholesalePriceInput(e.target.value.replace(/\D/g, ''))}
-                      placeholder="လက်ကားဈေး..."
-                      className="flex-1 min-w-0 px-3 py-2.5 bg-white border-[1.5px] border-[#23251D] rounded font-mono text-xl font-bold focus:outline-none focus:border-[#F54E00]"
-                    />
                     <button
                       type="button"
                       onClick={() => {
-                        setActivePriceField('wholesale')
-                        multiplyThousand(setWholesalePriceInput)
+                        setSameAsRetail((prev) => {
+                          const next = !prev
+                          if (next && retailPriceInput) {
+                            setWholesalePriceInput(retailPriceInput)
+                          }
+                          return next
+                        })
                       }}
-                      className="btn-tactile px-3 py-2.5 bg-[#FFF0EA] text-[#D94500] border-[#F54E00] rounded font-mono text-xs font-extrabold shrink-0"
+                      className={`btn-tactile px-2.5 py-1 rounded text-[11px] font-bold flex items-center gap-1 shrink-0 ${
+                        sameAsRetail
+                          ? 'bg-[#2E5A44] text-white shadow-none translate-x-[1px] translate-y-[1px]'
+                          : 'bg-white text-[#23251D] hover:bg-[#E8F2EC]'
+                      }`}
                     >
-                      ×000
+                      <span>{sameAsRetail ? '✓ လက်လီနဲ့အတူတူ' : '= လက်လီနဲ့အတူတူ'}</span>
                     </button>
-                    {wholesalePriceInput && (
+                  </div>
+
+                  {sameAsRetail ? (
+                    <div className="flex items-center justify-between bg-white/80 border border-[#2E5A44] rounded px-3 py-2.5">
+                      <span className="font-mono text-sm font-bold text-[#2E5A44]">
+                        {parsedRetail > 0
+                          ? `= ${formatMMK(parsedRetail)} MMK (လက်လီအတိုင်း)`
+                          : 'အပေါ်မှာ လက်လီဈေး ထည့်ပါ'}
+                      </span>
                       <button
                         type="button"
-                        onClick={() => setWholesalePriceInput('')}
-                        className="btn-tactile px-2.5 py-2.5 bg-[#E5E6DE] rounded font-mono text-xs font-bold shrink-0"
+                        onClick={() => setSameAsRetail(false)}
+                        className="text-[11px] font-mono font-bold text-[#525647] underline"
                       >
-                        Clear
+                        ပြင်မယ်
                       </button>
-                    )}
-                  </div>
+                    </div>
+                  ) : (
+                    <div className="flex items-center gap-1.5">
+                      <input
+                        type="text"
+                        inputMode="numeric"
+                        pattern="[0-9]*"
+                        onFocus={() => setActivePriceField('wholesale')}
+                        value={wholesalePriceInput}
+                        onChange={(e) => setWholesalePriceInput(e.target.value.replace(/\D/g, ''))}
+                        placeholder="လက်ကားဈေး..."
+                        className="flex-1 min-w-0 px-3 py-2.5 bg-white border-[1.5px] border-[#23251D] rounded font-mono text-xl font-bold focus:outline-none focus:border-[#F54E00]"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setActivePriceField('wholesale')
+                          multiplyThousand(setWholesalePriceInput)
+                        }}
+                        className="btn-tactile px-3 py-2.5 bg-[#FFF0EA] text-[#D94500] border-[#F54E00] rounded font-mono text-xs font-extrabold shrink-0"
+                      >
+                        ×000
+                      </button>
+                      {wholesalePriceInput && (
+                        <button
+                          type="button"
+                          onClick={() => setWholesalePriceInput('')}
+                          className="btn-tactile px-2.5 py-2.5 bg-[#E5E6DE] rounded font-mono text-xs font-bold shrink-0"
+                        >
+                          Clear
+                        </button>
+                      )}
+                    </div>
+                  )}
                 </div>
 
                 {/* Quick Bump Helpers targeting active field */}
