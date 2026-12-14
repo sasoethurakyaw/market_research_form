@@ -21,6 +21,7 @@ import {
   Zap,
   X,
   CopyPlus,
+  Droplets,
 } from 'lucide-react'
 import { ITEM_PRESETS, VELOCITY_OPTIONS, QUICK_NOTE_CHIPS } from '../data/presets'
 import { formatMMK, formatShortCode, getEntryPrices } from '../utils/storage'
@@ -42,6 +43,7 @@ const ICON_MAP = {
   Layers,
   Package,
   PlusCircle,
+  Droplets,
 }
 
 function buildVariantString(itemId, selections) {
