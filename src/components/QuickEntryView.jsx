@@ -19,9 +19,12 @@ import {
   Sparkles,
   ArrowRight,
   CopyPlus,
+  Zap,
+  BookmarkPlus,
+  X,
 } from 'lucide-react'
 import { ITEM_PRESETS, VELOCITY_OPTIONS, QUICK_NOTE_CHIPS } from '../data/presets'
-import { formatMMK, formatShortCode } from '../utils/storage'
+import { formatMMK, formatShortCode, comboSignature } from '../utils/storage'
 
 const ICON_MAP = {
   Shield,
@@ -53,6 +56,9 @@ export default function QuickEntryView({
   onChangeDate,
   entries,
   customBrands,
+  savedCombos = [],
+  onSaveCombo,
+  onDeleteCombo,
   onAddCustomBrand,
   onSaveEntry,
   editingEntry,
@@ -82,6 +88,14 @@ export default function QuickEntryView({
   const [inlineShopName, setInlineShopName] = useState('')
   const [inlineShopArea, setInlineShopArea] = useState('')
 
+  // Per-item draft memory so switching items does not lose variant & brand
+  const [itemDrafts, setItemDrafts] = useState({})
+
+  // Rapid inline price & velocity state for Saved Combos Speed-Pad
+  const [comboPrices, setComboPrices] = useState({})
+  const [comboVelocities, setComboVelocities] = useState({})
+  const [showBuilder, setShowBuilder] = useState(true)
+
   const [formError, setFormError] = useState('')
 
   const activeShop = useMemo(
@@ -105,6 +119,32 @@ export default function QuickEntryView({
     const map = {}
     for (const e of shopEntries) {
       map[e.itemId] = (map[e.itemId] || 0) + 1
+    }
+    return map
+  }, [shopEntries])
+
+  // Saved Variant+Brand combos for the currently selected item
+  const itemCombos = useMemo(() => {
+    return savedCombos.filter((c) => {
+      if (selectedItemId === 'other') {
+        if (c.itemId !== 'other') return false
+        if (customItemName.trim()) {
+          return (c.itemShort || '').toLowerCase() === customItemName.trim().toLowerCase()
+        }
+        return true
+      }
+      return c.itemId === selectedItemId
+    })
+  }, [savedCombos, selectedItemId, customItemName])
+
+  // Map of comboSignature -> latest logged entry at the active shop
+  const shopComboLogs = useMemo(() => {
+    const map = new Map()
+    for (const e of shopEntries) {
+      const sig = comboSignature(e)
+      if (!map.has(sig)) {
+        map.set(sig, e)
+      }
     }
     return map
   }, [shopEntries])
@@ -135,18 +175,126 @@ export default function QuickEntryView({
       setVelocity(editingEntry.velocity || 'Mod')
       setNotes(editingEntry.notes || '')
       setHasPhoto(Boolean(editingEntry.hasPhoto))
+      setShowBuilder(true)
       setFormError('')
       window.scrollTo({ top: 0, behavior: 'smooth' })
     }
   }, [editingEntry])
 
   const handleSelectItem = (item) => {
+    // Save current item's draft before switching
+    setItemDrafts((prev) => ({
+      ...prev,
+      [selectedItemId]: {
+        chipSelections,
+        variantText,
+        brand,
+        unit,
+        packNote,
+        velocity,
+      },
+    }))
+
+    const restored = itemDrafts[item.id]
     setSelectedItemId(item.id)
-    setChipSelections({})
-    setVariantText('')
-    setUnit(item.defaultUnit)
-    setPackNote('')
+    if (restored) {
+      setChipSelections(restored.chipSelections || {})
+      setVariantText(restored.variantText || '')
+      setBrand(restored.brand || '')
+      setUnit(restored.unit || item.defaultUnit)
+      setPackNote(restored.packNote || '')
+      setVelocity(restored.velocity || 'Fast')
+    } else {
+      setChipSelections({})
+      setVariantText('')
+      setBrand('')
+      setUnit(item.defaultUnit)
+      setPackNote('')
+    }
     setFormError('')
+  }
+
+  const cycleComboVelocity = (comboId, currentVel) => {
+    const order = ['Fast', 'Mod', 'Slow']
+    const active = comboVelocities[comboId] || currentVel || 'Fast'
+    const next = order[(order.indexOf(active) + 1) % order.length]
+    setComboVelocities((prev) => ({ ...prev, [comboId]: next }))
+  }
+
+  const handleComboMultiplyThousand = (comboId) => {
+    const raw = comboPrices[comboId] || ''
+    const curr = parseInt(raw.replace(/\D/g, ''), 10) || 0
+    if (curr > 0 && curr < 10000) {
+      setComboPrices((prev) => ({ ...prev, [comboId]: String(curr * 1000) }))
+    }
+  }
+
+  const handleQuickSaveCombo = (combo) => {
+    if (!activeShop) {
+      setFormError('ဆိုင်အမည်ကို အရင်ရွေးချယ်ပါ သို့မဟုတ် အသစ်ထည့်ပါ။')
+      window.scrollTo({ top: 0, behavior: 'smooth' })
+      return
+    }
+    const raw = comboPrices[combo.id] || ''
+    const numericPrice = parseInt(raw.replace(/\D/g, ''), 10)
+    if (!numericPrice || numericPrice <= 0) {
+      setFormError(`"${combo.variant} · ${combo.brand}" အတွက် ဈေးနှုန်း ထည့်ပေးပါ။`)
+      return
+    }
+
+    const chosenVel = comboVelocities[combo.id] || combo.velocity || 'Fast'
+    onSaveEntry({
+      shopId: activeShop.id,
+      shopName: activeShop.name,
+      area: activeShop.area || '',
+      itemId: combo.itemId,
+      itemShort: combo.itemShort,
+      itemName: combo.itemName,
+      variant: combo.variant,
+      brand: combo.brand,
+      price: numericPrice,
+      unit: combo.unit,
+      packNote: combo.packNote || '',
+      velocity: chosenVel,
+      hasPhoto: false,
+      notes: '',
+      date: activeDate,
+    })
+
+    setComboPrices((prev) => ({ ...prev, [combo.id]: '' }))
+    setFormError('')
+  }
+
+  const handleLoadComboToForm = (combo) => {
+    setChipSelections({})
+    setVariantText(combo.variant === '-' ? '' : combo.variant)
+    setBrand(combo.brand === '-' ? '' : combo.brand)
+    setUnit(combo.unit || selectedItem.defaultUnit)
+    setPackNote(combo.packNote || '')
+    setVelocity(combo.velocity || 'Fast')
+    setShowBuilder(true)
+    setTimeout(() => {
+      priceInputRef.current?.focus()
+      priceInputRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+    }, 60)
+  }
+
+  const handlePinCurrentCombo = () => {
+    if (selectedItem.id === 'other' && !customItemName.trim()) {
+      setFormError('အခြားပစ္စည်းအမည် ထည့်ပေးပါ။')
+      return
+    }
+    onSaveCombo({
+      itemId: selectedItem.id,
+      itemShort: selectedItem.id === 'other' ? customItemName.trim() : selectedItem.shortName,
+      itemName: selectedItem.id === 'other' ? customItemName.trim() : selectedItem.nameEn,
+      variant: variantText.trim() || '-',
+      brand: brand.trim() || '-',
+      unit,
+      packNote: packNote.trim(),
+      velocity,
+      lastPrice: parsedPrice,
+    })
   }
 
   const handleToggleChip = (group, option) => {
@@ -497,28 +645,192 @@ export default function QuickEntryView({
         </div>
       </section>
 
+      {/* ⚡ SPEED MODE — SAVED VARIANT + BRAND COMBOS FOR THIS PRODUCT */}
+      {!editingEntry && itemCombos.length > 0 && (
+        <section className="window-card rounded-lg overflow-hidden border-2 border-[#23251D]">
+          <div className="bg-[#23251D] text-white px-3.5 py-2.5 flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 font-mono text-xs font-bold">
+              <Zap className="w-4 h-4 text-[#FFBD2E]" />
+              <span>
+                FAST COMBOS — {selectedItem.shortName.toUpperCase()} ({itemCombos.length})
+              </span>
+            </div>
+            <span className="text-[11px] font-mono text-[#E5E6DE] hidden xs:inline">
+              ပြန်ရွေးစရာမလို ဈေးတန်းမှတ်ရန်
+            </span>
+          </div>
+
+          <div className="p-2.5 bg-[#F5F6F0] space-y-2">
+            <p className="text-[11px] text-[#525647] px-1">
+              တစ်ခါမှတ်ပြီးသား Variant + Brand များဖြစ်ပါသည်။ ဈေးနှုန်းထည့်ပြီး <strong>Save</strong> နှိပ်ရုံဖြင့် အမြန်သိမ်းနိုင်ပါသည်။
+            </p>
+
+            {itemCombos.map((combo) => {
+              const sig = comboSignature(combo)
+              const existingAtShop = shopComboLogs.get(sig)
+              const activeVel = comboVelocities[combo.id] || combo.velocity || 'Fast'
+              const velMeta =
+                VELOCITY_OPTIONS.find((v) => v.id === activeVel) || VELOCITY_OPTIONS[0]
+              const rawPrice = comboPrices[combo.id] || ''
+              const numPrice = parseInt(rawPrice.replace(/\D/g, ''), 10) || 0
+
+              return (
+                <div
+                  key={combo.id}
+                  className={`rounded-md border-[1.5px] border-[#23251D] p-2.5 space-y-2 ${
+                    existingAtShop ? 'bg-[#E8F2EC]' : 'bg-[#FAFBF8]'
+                  }`}
+                >
+                  {/* Top info row */}
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="font-bold text-sm text-[#23251D]">
+                          {combo.variant}
+                        </span>
+                        <span className="font-mono text-xs font-bold px-1.5 py-0.5 bg-[#FFF0EA] text-[#D94500] border border-[#F54E00] rounded">
+                          {combo.brand === '-' ? 'No Brand' : combo.brand}
+                        </span>
+                        <span className="font-mono text-xs text-[#525647]">
+                          /{combo.unit} {combo.packNote}
+                        </span>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2 mt-1 text-[11px] font-mono">
+                        {existingAtShop ? (
+                          <span className="text-[#2E5A44] font-bold">
+                            ✓ Logged at {activeShop?.name}: {formatMMK(existingAtShop.price)} MMK
+                          </span>
+                        ) : combo.lastPrice > 0 ? (
+                          <span className="text-[#8D9080]">
+                            Last price: {formatMMK(combo.lastPrice)} MMK
+                          </span>
+                        ) : null}
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-1 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => handleLoadComboToForm(combo)}
+                        className="px-2 py-1 bg-[#E5E6DE] border border-[#23251D] rounded text-[11px] font-mono font-bold hover:bg-[#FFF0EA]"
+                        title="Load into full form"
+                      >
+                        Form
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onDeleteCombo(combo.id)}
+                        className="p-1 text-[#8D9080] hover:text-[#D94500]"
+                        aria-label="Remove saved combo"
+                        title="Remove combo"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Rapid Price Input + Velocity + Save */}
+                  <div className="flex items-center gap-1.5">
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      pattern="[0-9]*"
+                      value={rawPrice}
+                      onChange={(e) =>
+                        setComboPrices((prev) => ({
+                          ...prev,
+                          [combo.id]: e.target.value.replace(/\D/g, ''),
+                        }))
+                      }
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault()
+                          handleQuickSaveCombo(combo)
+                        }
+                      }}
+                      placeholder={
+                        combo.lastPrice > 0 ? `${formatMMK(combo.lastPrice)}...` : 'ဈေးနှုန်း...'
+                      }
+                      className="flex-1 min-w-0 px-3 py-2.5 bg-white border-[1.5px] border-[#23251D] rounded font-mono text-base font-bold focus:outline-none focus:border-[#F54E00]"
+                    />
+
+                    <button
+                      type="button"
+                      onClick={() => handleComboMultiplyThousand(combo.id)}
+                      className="btn-tactile px-2.5 py-2.5 bg-[#FFF0EA] text-[#D94500] border-[#F54E00] rounded font-mono text-xs font-extrabold shrink-0"
+                      title="Multiply by 1,000"
+                    >
+                      ×000
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => cycleComboVelocity(combo.id, combo.velocity)}
+                      className={`btn-tactile px-2.5 py-2.5 rounded text-xs font-bold shrink-0 ${velMeta.badgeClass}`}
+                      title="Tap to change Fast / Mod / Slow"
+                    >
+                      {velMeta.emoji}
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => handleQuickSaveCombo(combo)}
+                      disabled={numPrice <= 0}
+                      className="btn-tactile px-3.5 py-2.5 bg-[#F54E00] text-white rounded font-bold text-sm flex items-center gap-1 shrink-0 disabled:opacity-45"
+                    >
+                      <Check className="w-4 h-4" />
+                      <span>Save</span>
+                    </button>
+                  </div>
+                </div>
+              )
+            })}
+          </div>
+        </section>
+      )}
+
       {/* 3. VARIANT & BRAND BUILDER */}
       <section className="window-card rounded-lg overflow-hidden">
-        <div className="bg-[#E5E6DE] border-b border-[#23251D] px-3.5 py-2 flex items-center justify-between">
-          <span className="font-mono text-xs font-bold">
-            3. VARIANT &amp; BRAND ({selectedItem.shortName})
-          </span>
-          {(variantText || Object.keys(chipSelections).length > 0) && (
+        <div className="bg-[#E5E6DE] border-b border-[#23251D] px-3.5 py-2 flex items-center justify-between gap-2">
+          <button
+            type="button"
+            onClick={() => setShowBuilder((v) => !v)}
+            className="font-mono text-xs font-bold text-left flex items-center gap-1.5"
+          >
+            <span>3. VARIANT &amp; BRAND ({selectedItem.shortName})</span>
+            <span className="text-[10px] text-[#525647] font-normal">
+              {showBuilder ? '▾' : '▸'}
+            </span>
+          </button>
+
+          <div className="flex items-center gap-2.5">
             <button
               type="button"
-              onClick={() => {
-                setChipSelections({})
-                setVariantText('')
-              }}
-              className="text-[11px] font-mono font-bold text-[#D94500] flex items-center gap-1 hover:underline"
+              onClick={handlePinCurrentCombo}
+              className="btn-tactile px-2.5 py-1 bg-[#FAFBF8] rounded text-[11px] font-mono font-bold text-[#2E5A44] flex items-center gap-1"
+              title="Save this Variant + Brand to Fast Combos"
             >
-              <RotateCcw className="w-3 h-3" />
-              Clear Variant
+              <BookmarkPlus className="w-3.5 h-3.5 text-[#F54E00]" />
+              <span>Save Combo</span>
             </button>
-          )}
+            {(variantText || Object.keys(chipSelections).length > 0) && (
+              <button
+                type="button"
+                onClick={() => {
+                  setChipSelections({})
+                  setVariantText('')
+                }}
+                className="text-[11px] font-mono font-bold text-[#D94500] flex items-center gap-1 hover:underline"
+              >
+                <RotateCcw className="w-3 h-3" />
+                Clear
+              </button>
+            )}
+          </div>
         </div>
 
-        <div className="p-3.5 space-y-4">
+        {showBuilder && <div className="p-3.5 space-y-4">
           {/* Smart Variant Chips */}
           {selectedItem.variantGroups.length > 0 && (
             <div className="space-y-3">
@@ -629,7 +941,7 @@ export default function QuickEntryView({
               })}
             </div>
           </div>
-        </div>
+        </div>}
       </section>
 
       {/* 4. PRICE, UNIT & SALES VELOCITY */}

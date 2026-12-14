@@ -4,6 +4,7 @@ const STORAGE_KEYS = {
   ACTIVE_SHOP_ID: 'field_os_active_shop_v1',
   AREA: 'field_os_active_area_v1',
   CUSTOM_BRANDS: 'field_os_custom_brands_v1',
+  SAVED_COMBOS: 'field_os_saved_combos_v1',
 }
 
 export function getTodayDate() {
@@ -34,13 +35,55 @@ export function safeWriteJSON(key, value) {
 }
 
 export function loadInitialState() {
+  const entries = safeReadJSON(STORAGE_KEYS.ENTRIES, [])
+  const savedCombos = safeReadJSON(STORAGE_KEYS.SAVED_COMBOS, null)
   return {
     shops: safeReadJSON(STORAGE_KEYS.SHOPS, []),
-    entries: safeReadJSON(STORAGE_KEYS.ENTRIES, []),
+    entries,
     activeShopId: safeReadJSON(STORAGE_KEYS.ACTIVE_SHOP_ID, ''),
     activeArea: safeReadJSON(STORAGE_KEYS.AREA, ''),
     customBrands: safeReadJSON(STORAGE_KEYS.CUSTOM_BRANDS, []),
+    savedCombos: Array.isArray(savedCombos) ? savedCombos : deriveCombosFromEntries(entries),
   }
+}
+
+export function comboSignature(c) {
+  return [
+    (c.itemId || '').toLowerCase(),
+    (c.itemShort || '').trim().toLowerCase(),
+    (c.variant || '-').trim().toLowerCase(),
+    (c.brand || '-').trim().toLowerCase(),
+    (c.unit || 'box').trim().toLowerCase(),
+    (c.packNote || '').trim().toLowerCase(),
+  ].join('||')
+}
+
+export function deriveCombosFromEntries(entries) {
+  const map = new Map()
+  for (const e of entries) {
+    const combo = {
+      id: `combo-${e.itemId || 'other'}-${Math.random().toString(36).slice(2, 8)}`,
+      itemId: e.itemId || 'other',
+      itemShort: e.itemShort || e.itemName || 'Other',
+      itemName: e.itemName || e.itemShort || 'Other',
+      variant: e.variant || '-',
+      brand: e.brand || '-',
+      unit: e.unit || 'box',
+      packNote: e.packNote || '',
+      velocity: e.velocity || 'Fast',
+      lastPrice: e.price || 0,
+      useCount: 1,
+    }
+    const sig = comboSignature(combo)
+    if (!map.has(sig)) {
+      map.set(sig, combo)
+    }
+  }
+  return Array.from(map.values())
+}
+
+export function persistSavedCombos(combos) {
+  return safeWriteJSON(STORAGE_KEYS.SAVED_COMBOS, combos)
 }
 
 export function persistShops(shops) {

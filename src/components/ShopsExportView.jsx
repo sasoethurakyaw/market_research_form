@@ -24,6 +24,7 @@ export default function ShopsExportView({
   shops,
   entries,
   customBrands,
+  savedCombos,
   onOpenAddShop,
   onEditShop,
   onDeleteShop,
@@ -51,6 +52,7 @@ export default function ShopsExportView({
       shops,
       entries,
       customBrands,
+      savedCombos,
     }
     downloadFile(
       JSON.stringify(payload, null, 2),

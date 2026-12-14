@@ -14,6 +14,9 @@ import {
   persistEntries,
   persistActiveShopId,
   persistCustomBrands,
+  persistSavedCombos,
+  comboSignature,
+  deriveCombosFromEntries,
   getTodayDate,
   formatShortCode,
 } from './utils/storage'
@@ -30,6 +33,7 @@ export default function App() {
     return initial.shops[0]?.id || ''
   })
   const [customBrands, setCustomBrands] = useState(initial.customBrands)
+  const [savedCombos, setSavedCombos] = useState(initial.savedCombos)
   const [activeDate, setActiveDate] = useState(getTodayDate)
 
   const [activeTab, setActiveTab] = useState('entry')
@@ -55,6 +59,10 @@ export default function App() {
   useEffect(() => {
     persistCustomBrands(customBrands)
   }, [customBrands])
+
+  useEffect(() => {
+    persistSavedCombos(savedCombos)
+  }, [savedCombos])
 
   const showToast = useCallback((title, detail = '', copyPayload = '') => {
     setToast({ id: Date.now(), title, detail, copyPayload })
@@ -128,11 +136,59 @@ export default function App() {
     })
   }
 
+  const upsertSavedCombo = useCallback((comboInput, { notify = false } = {}) => {
+    const clean = {
+      itemId: comboInput.itemId || 'other',
+      itemShort: comboInput.itemShort || comboInput.itemName || 'Other',
+      itemName: comboInput.itemName || comboInput.itemShort || 'Other',
+      variant: (comboInput.variant || '-').trim() || '-',
+      brand: (comboInput.brand || '-').trim() || '-',
+      unit: comboInput.unit || 'box',
+      packNote: (comboInput.packNote || '').trim(),
+      velocity: comboInput.velocity || 'Fast',
+      lastPrice: comboInput.price || comboInput.lastPrice || 0,
+    }
+    const sig = comboSignature(clean)
+    setSavedCombos((prev) => {
+      const idx = prev.findIndex((c) => comboSignature(c) === sig)
+      if (idx >= 0) {
+        const existing = prev[idx]
+        const updated = {
+          ...existing,
+          velocity: clean.velocity,
+          lastPrice: clean.lastPrice > 0 ? clean.lastPrice : existing.lastPrice,
+          useCount: (existing.useCount || 1) + 1,
+        }
+        const next = [...prev]
+        next[idx] = updated
+        return next
+      }
+      const created = {
+        ...clean,
+        id: `combo-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        useCount: 1,
+      }
+      return [created, ...prev]
+    })
+    if (notify) {
+      showToast(
+        'Saved Variant & Brand Combo!',
+        `${clean.itemShort} · ${clean.variant} · ${clean.brand}`
+      )
+    }
+  }, [showToast])
+
+  const handleDeleteCombo = (comboId) => {
+    setSavedCombos((prev) => prev.filter((c) => c.id !== comboId))
+    showToast('Combo removed')
+  }
+
   const handleSaveEntry = (payload) => {
-    // Remember custom brand automatically
+    // Remember custom brand & variant+brand combo automatically
     if (payload.brand && payload.brand !== '-') {
       handleAddCustomBrand(payload.brand)
     }
+    upsertSavedCombo(payload)
 
     if (payload.id) {
       const updated = { ...payload, updatedAt: new Date().toISOString() }
@@ -179,6 +235,13 @@ export default function App() {
       const toAdd = SAMPLE_ENTRIES.filter((e) => !existingIds.has(e.id))
       return [...toAdd, ...prev]
     })
+    setSavedCombos((prev) => {
+      const existingSigs = new Set(prev.map((c) => comboSignature(c)))
+      const derived = deriveCombosFromEntries(SAMPLE_ENTRIES).filter(
+        (c) => !existingSigs.has(comboSignature(c))
+      )
+      return [...prev, ...derived]
+    })
     setActiveShopId((curr) => curr || SAMPLE_SHOPS[0].id)
     showToast('Loaded sample data!', '7 items across 4 shops from reference doc')
   }
@@ -193,6 +256,11 @@ export default function App() {
     if (Array.isArray(parsed.customBrands)) {
       setCustomBrands(parsed.customBrands)
     }
+    if (Array.isArray(parsed.savedCombos)) {
+      setSavedCombos(parsed.savedCombos)
+    } else {
+      setSavedCombos(deriveCombosFromEntries(parsed.entries))
+    }
     setActiveShopId(parsed.shops[0]?.id || '')
     showToast('Backup restored!', `${parsed.entries.length} logs loaded`)
   }
@@ -200,6 +268,7 @@ export default function App() {
   const handleClearAllData = () => {
     setShops([])
     setEntries([])
+    setSavedCombos([])
     setActiveShopId('')
     setEditingEntry(null)
     showToast('All local data cleared')
@@ -271,6 +340,9 @@ export default function App() {
               onChangeDate={setActiveDate}
               entries={entries}
               customBrands={customBrands}
+              savedCombos={savedCombos}
+              onSaveCombo={(combo) => upsertSavedCombo(combo, { notify: true })}
+              onDeleteCombo={handleDeleteCombo}
               onAddCustomBrand={handleAddCustomBrand}
               onSaveEntry={handleSaveEntry}
               editingEntry={editingEntry}
@@ -296,6 +368,7 @@ export default function App() {
               shops={shops}
               entries={entries}
               customBrands={customBrands}
+              savedCombos={savedCombos}
               onOpenAddShop={() => setShopModalState({ open: true, shop: null })}
               onEditShop={(shop) => setShopModalState({ open: true, shop })}
               onDeleteShop={handleDeleteShop}
